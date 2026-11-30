@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field
 from voice_dna_engine import (
 
     VoiceDNASchemaValidator,
+    PreInferencePIIScrubber,
+    AsyncVoiceTranscriptProcessor,
+    CoreferencePIIScrubber,
 
     AdversarialTextSanitizer,
 
@@ -59,6 +62,11 @@ class TextRequest(BaseModel):
 
     text: str = Field(min_length=1)
 
+class TextDNARequest(BaseModel):
+    text: str = Field(min_length=1)
+    dna: Dict[str, Any]
+    hmac_key: str | None = None
+
 class AnalyseRequest(TextRequest):
 
     word_count_method: str = "UNICODE_WORD_BOUNDARIES"
@@ -95,12 +103,14 @@ def root():
 
     }
 
+@app.get("/api/v3/health")
 @app.get("/health")
 
 def health():
 
     return {"status": "ok"}
 
+@app.post("/api/v3/validate")
 @app.post("/validate")
 
 def validate(req: DNARequest):
@@ -115,6 +125,7 @@ def validate(req: DNARequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/sanitize")
 @app.post("/sanitize")
 
 def sanitize(req: SanitizeRequest):
@@ -133,6 +144,7 @@ def sanitize(req: SanitizeRequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/analyse")
 @app.post("/analyse")
 
 def analyse(req: AnalyseRequest):
@@ -151,6 +163,7 @@ def analyse(req: AnalyseRequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/lint")
 @app.post("/lint")
 
 def lint(req: DraftDNARequest):
@@ -169,6 +182,7 @@ def lint(req: DraftDNARequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/compile-prompt")
 @app.post("/compile-prompt")
 
 def compile_prompt(req: CompileRequest):
@@ -187,6 +201,7 @@ def compile_prompt(req: CompileRequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/attribute")
 @app.post("/attribute")
 
 def attribute(req: DraftDNARequest):
@@ -205,6 +220,7 @@ def attribute(req: DraftDNARequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+@app.post("/api/v3/verify-chain")
 @app.post("/verify-chain")
 
 def verify_chain(req: DNARequest):
@@ -227,3 +243,31 @@ def verify_chain(req: DNARequest):
 
         raise HTTPException(status_code=400, detail=str(exc))
 
+
+@app.post("/api/v3/scrub-pii")
+def scrub_pii(req: TextDNARequest):
+    try:
+        result = PreInferencePIIScrubber.scrub(req.text, req.dna)
+        return serialise(result)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/v3/preprocess-voice")
+def preprocess_voice(req: TextDNARequest):
+    try:
+        result = AsyncVoiceTranscriptProcessor.process(req.text, req.dna)
+        return serialise(result)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/v3/scrub-coref")
+def scrub_coref(req: TextDNARequest):
+    try:
+        result = CoreferencePIIScrubber.scrub(
+            req.text,
+            req.dna,
+            req.hmac_key
+        )
+        return serialise(result)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
