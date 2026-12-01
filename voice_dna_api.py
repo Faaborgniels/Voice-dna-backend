@@ -106,9 +106,20 @@ def root():
 @app.get("/api/v3/health")
 @app.get("/health")
 
+
 def health():
 
-    return {"status": "ok"}
+    return {
+    "status": "ok",
+    "engineVersion": "3.0.0",
+    "engineLoaded": True,
+    "schemaLoaded": True,
+    "profilesAvailable": 0,
+    "appCheckEnforced": False
+}
+
+g
+
 
 @app.post("/api/v3/validate")
 @app.post("/validate")
