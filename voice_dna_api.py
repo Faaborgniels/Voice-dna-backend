@@ -118,7 +118,6 @@ def health():
     "appCheckEnforced": False
 }
 
-g
 
 
 @app.post("/api/v3/validate")
