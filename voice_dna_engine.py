@@ -775,6 +775,19 @@ class PreInferencePIIScrubber:
         return text, counts
 
     @classmethod
+    def _is_already_synthetic(cls, surface: str) -> bool:
+        """
+        True when `surface` is one of our own emitted replacements. Synthetic values are
+        intentionally well-formed (a valid-looking email, a real-looking phone), so
+        without this guard a second scrub pass re-redacts them and keeps appending
+        ' #N', corrupting the payload.
+        """
+        base = re.sub(r"\s*#\d+$", "", surface.strip()).lower()
+        known = {v.lower() for v in cls.SYNTHETIC_MAP.values()}
+        known |= {v.lower() for v in cls.SYNTHETIC_CODENAME_POOL}
+        return base in known
+
+    @classmethod
     def scrub(cls, text: str, dna: Dict[str, Any]) -> PIIScrubResult:
         cfg = dna["privacy_and_data_governance"]["pre_inference_pii_scrubber"]
         if not cfg["enabled"]:
@@ -795,6 +808,8 @@ class PreInferencePIIScrubber:
 
             def _inner(_match: re.Match[str]) -> str:
                 nonlocal idx_counter
+                if cls._is_already_synthetic(_match.group(0)):
+                    return _match.group(0)
                 idx_counter += 1
                 counts[cat_key] = counts.get(cat_key, 0) + 1
                 if use_brackets:
