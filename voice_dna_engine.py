@@ -705,6 +705,14 @@ class PreInferencePIIScrubber:
         flags=re.IGNORECASE,
     )
 
+    # Distinct codenames must stay distinct in the scrubbed payload, or the LLM
+    # silently conflates two confidential deals into one entity.
+    SYNTHETIC_CODENAME_POOL: Tuple[str, ...] = (
+        "Project Meridian", "Project Atlas", "Project Cobalt", "Project Harbor",
+        "Project Lattice", "Project Northwind", "Project Quarry", "Project Sable",
+        "Project Tundra", "Project Vantage", "Project Willow", "Project Zephyr",
+    )
+
     SYNTHETIC_MAP = {
         "CODENAME": "Project Meridian",
         "EMAIL": "contact@redacted-client.example",
@@ -744,19 +752,35 @@ class PreInferencePIIScrubber:
 
             return _inner
 
-        # 1. Custom confidential codenames / portfolio companies / family offices
+        # 1. Custom confidential codenames / portfolio companies / family offices.
+        #    One stable token per distinct codename (not a running counter), wrapped in
+        #    single spaces so `Project Nightfall` never glues onto adjacent words, and
+        #    the emitted token never matches a source pattern (idempotent re-scrubbing).
         codenames = sorted(cfg["custom_confidential_codenames"], key=len, reverse=True)
         if codenames:
-            code_idx = 0
+            per_name_index: Dict[str, int] = {}
+            synthetic_by_name: Dict[str, str] = {}
             for cname in codenames:
                 pat = re.compile(rf"(?<!\w){re.escape(cname)}(?!\w)", flags=re.IGNORECASE)
-                matches = list(pat.finditer(working))
-                if matches:
-                    for _ in matches:
-                        code_idx += 1
-                        counts["CUSTOM_CODENAMES"] = counts.get("CUSTOM_CODENAMES", 0) + 1
-                    token = f"[CLIENT_ENTITY_{code_idx}]" if use_brackets else cls.SYNTHETIC_MAP["CODENAME"]
-                    working = pat.sub(token, working)
+
+                def _codename_repl(match: "re.Match[str]", _cname: str = cname) -> str:
+                    _cname = _cname.lower()
+                    per_name_index[_cname] = per_name_index.get(_cname, 0) + 1
+                    occurrence = per_name_index[_cname]
+                    counts["CUSTOM_CODENAMES"] = counts.get("CUSTOM_CODENAMES", 0) + 1
+                    if use_brackets:
+                        token = f"[CLIENT_ENTITY_{_cname[:24].upper().replace(' ', '_')}]"
+                    else:
+                        if _cname not in synthetic_by_name:
+                            used = set(synthetic_by_name.values())
+                            synthetic_by_name[_cname] = next(
+                                (name for name in cls.SYNTHETIC_CODENAME_POOL if name not in used),
+                                f"Project Entity {len(synthetic_by_name) + 1}",
+                            )
+                        token = synthetic_by_name[_cname]
+                    return f" {token} "
+
+                working = pat.sub(_codename_repl, working)
 
         # 2. Emails & Phone Numbers
         if "EMAILS_AND_PHONE_NUMBERS" in cats:
@@ -780,6 +804,10 @@ class PreInferencePIIScrubber:
             working = cls.EXACT_BANK_OR_WIRE_REGEX.sub(
                 _make_repl("EXACT_FIGURE", "EXACT_BANK_AND_CAP_TABLE_FIGURES"), working
             )
+
+        # Collapse padding our space-wrapped tokens may introduce; harmless when absent.
+        working = re.sub(r"[^\S\n]{2,}", " ", working)
+        working = re.sub(r"\s+([.,;:!?])", r"\1", working).strip()
 
         return PIIScrubResult(
             scrubbed_text=working,
