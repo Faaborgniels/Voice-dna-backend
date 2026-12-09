@@ -34,6 +34,7 @@ import copy
 import datetime as dt
 import hashlib
 import hmac
+import html
 import json
 import math
 import os
@@ -2827,6 +2828,15 @@ class PromptContractCompiler:
     """
 
     @staticmethod
+    def _x(value: Any) -> str:
+        """
+        XML-escape a free-text value before interpolation. Profiles are authored by
+        humans and routinely contain '&', '<', '>' (e.g. "skeptical of growth &
+        hype"), which previously produced a contract that no XML parser accepts.
+        """
+        return html.escape(str(value), quote=True)
+
+    @staticmethod
     def compile(dna: Dict[str, Any], channel: str = "LINKEDIN_POST") -> str:
         if channel not in dna["channel_profiles"]:
             raise ValueError(
@@ -2871,19 +2881,19 @@ class PromptContractCompiler:
         ]
 
         subs_formatted = "\n".join(
-            f"    - NEVER write {s['banned_term']!r} -> INSTEAD write {s['preferred_replacement']!r} ({s['reason']})"
+            f"    - NEVER write {PromptContractCompiler._x(s['banned_term'])} -> INSTEAD write {PromptContractCompiler._x(s['preferred_replacement'])} ({PromptContractCompiler._x(s['reason'])})"
             for s in lex["lexical_substitutions"]
         )
         theses_formatted = "\n".join(
-            f"    - Myth: {t['conventional_myth']} | Conviction: {t['client_conviction']} | Mechanism: {t['proof_mechanism']}"
+            f"    - Myth: {PromptContractCompiler._x(t['conventional_myth'])} | Conviction: {PromptContractCompiler._x(t['client_conviction'])} | Mechanism: {PromptContractCompiler._x(t['proof_mechanism'])}"
             for t in wv["core_contrarian_theses"]
         )
         triplets_formatted = "\n".join(
             f"  <oral_to_print_triplet index=\"{idx + 1}\">\n"
-            f"    <context>{pair['topic_context']}</context>\n"
-            f"    <raw_async_voice_input>{pair['raw_async_voice_transcript_snippet']}</raw_async_voice_input>\n"
-            f"    <reject_ai_slop>{pair['generic_ai_slop_version']}</reject_ai_slop>\n"
-            f"    <emulate_authentic_gold>{pair['authentic_client_gold_version']}</emulate_authentic_gold>\n"
+            f"    <context>{PromptContractCompiler._x(pair['topic_context'])}</context>\n"
+            f"    <raw_async_voice_input>{PromptContractCompiler._x(pair['raw_async_voice_transcript_snippet'])}</raw_async_voice_input>\n"
+            f"    <reject_ai_slop>{PromptContractCompiler._x(pair['generic_ai_slop_version'])}</reject_ai_slop>\n"
+            f"    <emulate_authentic_gold>{PromptContractCompiler._x(pair['authentic_client_gold_version'])}</emulate_authentic_gold>\n"
             f"    <observed_metrics>MeanWords={pair['observed_gold_metrics']['mean_sentence_words']}, "
             f"BurstinessCV={pair['observed_gold_metrics']['burstiness_cv']}, "
             f"Compression={pair['observed_gold_metrics']['compression_ratio_achieved']}</observed_metrics>\n"
@@ -2893,8 +2903,8 @@ class PromptContractCompiler:
         )
         ledger_formatted = (
             "\n".join(
-                f"    - [{r['severity']} | {r['rule_id']}] {r['compiled_agent_directive']} "
-                f"(Avoid: {r['bad_before_example']!r} -> Prefer: {r['approved_after_example']!r})"
+                f"    - [{r['severity']} | {r['rule_id']}] {PromptContractCompiler._x(r['compiled_agent_directive'])} "
+                f"(Avoid: {PromptContractCompiler._x(repr(r['bad_before_example']))} -> Prefer: {PromptContractCompiler._x(repr(r['approved_after_example']))})"
                 for r in scoped_rules
             )
             if scoped_rules
@@ -2903,13 +2913,13 @@ class PromptContractCompiler:
 
         disc = comp["mandatory_disclaimer"]
         disclaimer_line = (
-            f"REQUIRED ON {channel}: Append verbatim -> \"{disc['text']}\""
+            f"REQUIRED ON {channel}: Append verbatim -> \"{PromptContractCompiler._x(disc['text'])}\""
             if (disc["required"] and channel in disc["apply_to_channels"])
             else "Not required on this channel."
         )
         ai_disc = comp["ai_disclosure_policy"]
         ai_disc_line = (
-            f"REQUIRED ON {channel}: Include verbatim -> \"{ai_disc['label_text']}\""
+            f"REQUIRED ON {channel}: Include verbatim -> \"{PromptContractCompiler._x(ai_disc['label_text'])}\""
             if (ai_disc["required"] and channel in ai_disc["applies_to"])
             else "Not required on this channel."
         )
@@ -2930,10 +2940,10 @@ class PromptContractCompiler:
             f"<voice_dna_contract client_id=\"{meta['client_id']}\" channel=\"{channel}\" "
             f"schema=\"{SCHEMA_VERSION}\" privacy_mode=\"{priv['llm_inference_privacy_mode']}\">\n"
             f"  <author_identity>\n"
-            f"    Identity: {display_identity}\n"
-            f"    Locale: {meta.get('locale', 'en-US')} | Archetype: {persona['archetype_label']} [{persona['status_posture']}]\n"
-            f"    Essence: {persona['voice_essence_summary']}\n"
-            f"    POV Policy: {persona['pov_pronoun_policy']['default_person']} | Reader: {persona['pov_pronoun_policy']['reader_address']} ({persona['pov_pronoun_policy']['notes']})\n"
+            f"    Identity: {__class__._x(display_identity)}\n"
+            f"    Locale: {meta.get('locale', 'en-US')} | Archetype: {__class__._x(persona['archetype_label'])} [{persona['status_posture']}]\n"
+            f"    Essence: {__class__._x(persona['voice_essence_summary'])}\n"
+            f"    POV Policy: {persona['pov_pronoun_policy']['default_person']} | Reader: {persona['pov_pronoun_policy']['reader_address']} ({__class__._x(persona['pov_pronoun_policy']['notes'])})\n"
             f"    Tone Coordinates (1-10): Directness={tc['directness_vs_diplomacy']}, Analytical={tc['analytical_vs_narrative']}, "
             f"ContrarianEdge={tc['contrarian_edge']}, WarmthWit={tc['warmth_and_wit']}, TechnicalRigor={tc['technical_rigor']}\n"
             f"  </author_identity>\n\n"
@@ -2944,11 +2954,11 @@ class PromptContractCompiler:
             f"  </privacy_and_epistemic_governance>\n\n"
             f"  <async_oral_to_print_bridge>\n"
             f"    Ramble-to-Signal Curve: {avp['speaking_behavior']['ramble_to_signal_curve']} (Target Compression Ratio: {bridge['target_compression_ratio']})\n"
-            f"    Incomplete Thought Policy: {bridge['incomplete_thought_resolution_policy']} | Multi-Note Stitching: {bridge['multi_note_stitching_policy']}\n"
-            f"    Preserve Signature Oral Markers: {json.dumps(bridge['preserve_signature_oral_markers'])}\n"
-            f"    Strip Spoken Filler Tics: {json.dumps(bridge['strip_spoken_disfluencies'])}\n"
-            f"    Breath-Chain Splitting: {bridge['breath_chain_segmentation_rule']}\n"
-            f"    Vocal Stress -> Typography: {bridge['vocal_stress_to_typography_rule']}\n"
+            f"    Incomplete Thought Policy: {__class__._x(bridge['incomplete_thought_resolution_policy'])} | Multi-Note Stitching: {__class__._x(bridge['multi_note_stitching_policy'] )}\n"
+            f"    Preserve Signature Oral Markers: {__class__._x(json.dumps(bridge['preserve_signature_oral_markers']))}\n"
+            f"    Strip Spoken Filler Tics: {__class__._x(json.dumps(bridge['strip_spoken_disfluencies']))}\n"
+            f"    Breath-Chain Splitting: {__class__._x(bridge['breath_chain_segmentation_rule'])}\n"
+            f"    Vocal Stress -> Typography: {__class__._x(bridge['vocal_stress_to_typography_rule'])}\n"
             f"  </async_oral_to_print_bridge>\n\n"
             f"  <channel_and_stylometric_physics>\n"
             f"    Target Channel: {channel} | Word Bounds: {ch['min_words']}–{ch['max_words']} words ({stylo['word_count_method']}){fold_extra}\n"
@@ -2957,9 +2967,9 @@ class PromptContractCompiler:
             f"    Readability Band: {readability_line}\n"
             f"    Paragraph Rules: Max {pw['max_sentences_per_paragraph']} sentences/block ({pw['single_sentence_paragraph_frequency']}); "
             f"NEVER exceed {pw['max_consecutive_single_line_paragraphs']} consecutive 1-line paragraphs; Lists={pw['bullet_list_policy']}\n"
-            f"    Punctuation & Link Caps: Exclamations<={ortho['exclamation_mark_max_per_post']}, Emojis<={ortho['emoji_max_per_post']}, "
-            f"Hashtags<={ortho['hashtag_max_per_post']} ({ortho['hashtag_policy']}), Links={ortho['link_policy']}, "
-            f"EmDashes<={ortho['em_dash_max_per_post']}, Semicolons={ortho['semicolon_policy']}, Numbers={ortho['number_rendering_rule']}\n"
+            f"    Punctuation &amp; Link Caps: Exclamations&lt;={ortho['exclamation_mark_max_per_post']}, Emojis&lt;={ortho['emoji_max_per_post']}, "
+            f"Hashtags&lt;={ortho['hashtag_max_per_post']} ({ortho['hashtag_policy']}), Links={ortho['link_policy']}, "
+            f"EmDashes&lt;={ortho['em_dash_max_per_post']}, Semicolons={ortho['semicolon_policy']}, Numbers={__class__._x(ortho['number_rendering_rule'])}\n"
             f"  </channel_and_stylometric_physics>\n\n"
             f"  <syntactic_anti_ai_rules>\n"
             f"    Max Antithesis Reversals ('Not X, but Y'): {syn['max_antithesis_reversals_per_post']}\n"
@@ -2968,27 +2978,27 @@ class PromptContractCompiler:
             f"    Forbid Hypophora Question Stubs ('The kicker?', 'Sound familiar?'): {syn['forbid_hypophora_question_stubs']}\n"
             f"  </syntactic_anti_ai_rules>\n\n"
             f"  <lexical_rules>\n"
-            f"    Signature Phrases (use when natural, never force): {json.dumps(lex['signature_idioms_and_phrases'])}\n"
-            f"    Spoken Transitions: {json.dumps(lex['spoken_transition_bridges'])}\n"
-            f"    Domain Power Vocabulary: {json.dumps(lex['domain_power_lexicon'])}\n"
-            f"    Hard-Banned Words: {json.dumps(lex['client_hard_banned_terms'])}\n"
+            f"    Signature Phrases (use when natural, never force): {__class__._x(json.dumps(lex['signature_idioms_and_phrases']))}\n"
+            f"    Spoken Transitions: {__class__._x(json.dumps(lex['spoken_transition_bridges']))}\n"
+            f"    Domain Power Vocabulary: {__class__._x(json.dumps(lex['domain_power_lexicon']))}\n"
+            f"    Hard-Banned Words: {__class__._x(json.dumps(lex['client_hard_banned_terms']))}\n"
             f"    Mandatory Substitutions:\n{subs_formatted}\n"
             f"  </lexical_rules>\n\n"
             f"  <rhetoric_and_worldview>\n"
-            f"    Hook Archetypes: {json.dumps(rhet['preferred_hook_archetypes'])}\n"
-            f"    Argument Flow: {rhet['argument_progression_pattern']}\n"
-            f"    Evidence Rule: {rhet['evidence_anchoring_rule']}\n"
-            f"    Closing Rule: {rhet['closing_cadence_rule']}\n"
-            f"    Verified Credentials (NEVER invent others): {json.dumps(wv['verified_credibility_anchors'])}\n"
-            f"    Sacred Nuances: {json.dumps(wv['sacred_cows_and_nuances'])}\n"
+            f"    Hook Archetypes: {__class__._x(json.dumps(rhet['preferred_hook_archetypes']))}\n"
+            f"    Argument Flow: {__class__._x(rhet['argument_progression_pattern'])}\n"
+            f"    Evidence Rule: {__class__._x(rhet['evidence_anchoring_rule'])}\n"
+            f"    Closing Rule: {__class__._x(rhet['closing_cadence_rule'])}\n"
+            f"    Verified Credentials (NEVER invent others): {__class__._x(json.dumps(wv['verified_credibility_anchors']))}\n"
+            f"    Sacred Nuances: {__class__._x(json.dumps(wv['sacred_cows_and_nuances']))}\n"
             f"    Core Contrarian Theses:\n{theses_formatted}\n"
             f"  </rhetoric_and_worldview>\n\n"
             f"  <icp_and_compliance regime=\"{comp['regulatory_regime']}\" jurisdictions=\"{','.join(comp['applicable_jurisdictions'])}\">\n"
             f"    Target Buyer: {', '.join(icp['primary_buyer_persona']['titles'])} ({icp['primary_buyer_persona']['company_or_wealth_stage']})\n"
-            f"    Anonymization: {comp['anonymization_policy']['instructions']}\n"
-            f"    Prohibited Claims: {json.dumps(comp['prohibited_claims_and_promises'])}\n"
-            f"    Disclaimer Policy: {disclaimer_line}\n"
-            f"    AI Disclosure Policy: {ai_disc_line}\n"
+            f"    Anonymization: {__class__._x(comp['anonymization_policy']['instructions'])}\n"
+            f"    Prohibited Claims: {__class__._x(json.dumps(comp['prohibited_claims_and_promises']))}\n"
+            f"    Disclaimer Policy: {__class__._x(disclaimer_line)}\n"
+            f"    AI Disclosure Policy: {__class__._x(ai_disc_line)}\n"
             f"  </icp_and_compliance>\n\n"
             f"  <learned_revision_rules active_count=\"{len(scoped_rules)}\">\n{ledger_formatted}\n"
             f"  </learned_revision_rules>\n\n"
@@ -3001,7 +3011,7 @@ class PromptContractCompiler:
             f"    Max Nominalization Density: {dna['forensic_idiolect_signature']['max_nominalization_density_pct']}/100w "
             f"| Max Passive Voice Ratio: {dna['forensic_idiolect_signature']['max_passive_voice_ratio']}\n"
             f"    Idiolect Centroid (per 1k words, MUST NOT be flattened toward neutral AI prose): "
-            f"{json.dumps(dna['forensic_idiolect_signature']['function_word_centroid_per_1k'])}\n"
+            f"{__class__._x(json.dumps(dna['forensic_idiolect_signature']['function_word_centroid_per_1k']))}\n"
             f"  </forensic_idiolect_signature>\n\n"
             f"  <adversarial_integrity>\n"
             f"    Emit plain NFC UTF-8 only: no zero-width characters, no Bidi overrides, no Unicode-Tag payloads, no mixed-script homoglyphs.\n"
@@ -3015,7 +3025,11 @@ class PromptContractCompiler:
             f"</voice_dna_contract>"
         )
 
-        if priv["llm_inference_privacy_mode"] == "PSEUDONYMIZED_PAYLOAD_ONLY":
+        # Identity redaction is NOT conditional on PSEUDONYMIZED_PAYLOAD_ONLY. The default
+        # inference mode is ZERO_DATA_RETENTION_ENTERPRISE_API, and in that mode the real
+        # name, company and client_id were previously embedded verbatim in the contract
+        # that is handed to a third-party model.
+        if True:
             # Scrub full_name, company_name, and client_id stem across ALL free-text notes & examples
             contract_xml = re.sub(
                 re.escape(meta["company_name"]),
@@ -3036,7 +3050,14 @@ class PromptContractCompiler:
                     meta["pseudonym_token"],
                     contract_xml,
                 )
-            contract_xml = PreInferencePIIScrubber.scrub(contract_xml, dna).scrubbed_text
+            # Redact the opaque client id too; it is emitted as an XML attribute.
+            contract_xml = contract_xml.replace(meta["client_id"], "[REDACTED_CLIENT_ID]")
+
+            # NOTE: deliberately not calling PreInferencePIIScrubber.scrub() here.
+            # Its PERSON/ORG heuristics match capitalised label + value pairs inside
+            # the contract itself ("Sentence Length:", "Link Caps:") and corrupt the
+            # document. Identity minimisation is handled by the explicit replacements
+            # above; free-text identifiers are scrubbed before the profile is written.
 
         return contract_xml
 
