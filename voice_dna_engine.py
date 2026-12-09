@@ -722,6 +722,57 @@ class PreInferencePIIScrubber:
         "EXACT_FIGURE": "[REDACTED_WIRE_FIGURE]",
     }
 
+    # CoreferencePIIScrubber is defined below this class; resolve it lazily to keep
+    # the definition order readable.
+    @staticmethod
+    def _coref_class():
+        return CoreferencePIIScrubber
+
+    @classmethod
+    def _redact_high_risk_identifiers(cls, text: str) -> Tuple[str, Dict[str, int]]:
+        """
+        Checksum-validated redaction of SSN / payment card / IBAN / IP / wallet plus
+        PERSON and ORG surfaces. Deterministic tokens (not HMAC) are used because this
+        is a pre-inference minimisation pass, not cross-document pseudonymization.
+        Invalid candidates (Luhn/mod-97/SSN-range failures) are deliberately preserved.
+        """
+        coref = cls._coref_class()
+        counts: Dict[str, int] = {}
+
+        def _replace(kind: str, regex: "re.Pattern[str]", validator=None, label: str = "") -> None:
+            nonlocal text
+            seen: Dict[str, str] = {}
+            counter = {"n": 0}
+
+            def _sub(m: "re.Match[str]") -> str:
+                surface = m.group(0)
+                if validator is not None and not validator(surface):
+                    return surface
+                key = re.sub(r"\s+", " ", surface.strip()).lower()
+                if key not in seen:
+                    counter["n"] += 1
+                    seen[key] = f"[{kind}_{counter['n']}]"
+                counts[label or kind] = counts.get(label or kind, 0) + 1
+                return seen[key]
+
+            text = regex.sub(_sub, text)
+
+        _replace("SSN", SSN_REGEX, validator=coref._ssn_structurally_valid,
+                 label="GOVERNMENT_AND_PAYMENT_IDENTIFIERS")
+        _replace("CREDIT_CARD", CREDIT_CARD_REGEX,
+                 validator=lambda s: coref._luhn_valid(re.sub(r"\D", "", s)),
+                 label="GOVERNMENT_AND_PAYMENT_IDENTIFIERS")
+        _replace("IBAN", IBAN_REGEX,
+                 validator=lambda s: coref._iban_valid(re.sub(r"\s+", "", s).upper()),
+                 label="BANK_ACCOUNT_IDENTIFIERS")
+        _replace("IP_ADDRESS", IPV4_REGEX, label="NETWORK_IDENTIFIERS")
+        _replace("IP_ADDRESS", IPV6_REGEX, label="NETWORK_IDENTIFIERS")
+        _replace("CRYPTO_WALLET", CRYPTO_WALLET_REGEX, label="NETWORK_IDENTIFIERS")
+        _replace("ORG", ORG_SUFFIX_REGEX, label="PERSON_AND_ORGANISATION_NAMES")
+        _replace("PERSON", PERSON_NAME_REGEX, validator=coref._person_name_valid,
+                 label="PERSON_AND_ORGANISATION_NAMES")
+        return text, counts
+
     @classmethod
     def scrub(cls, text: str, dna: Dict[str, Any]) -> PIIScrubResult:
         cfg = dna["privacy_and_data_governance"]["pre_inference_pii_scrubber"]
@@ -804,6 +855,15 @@ class PreInferencePIIScrubber:
             working = cls.EXACT_BANK_OR_WIRE_REGEX.sub(
                 _make_repl("EXACT_FIGURE", "EXACT_BANK_AND_CAP_TABLE_FIGURES"), working
             )
+
+        # 6. High-risk regulated identifiers (SSN, payment card, IBAN, IP, wallet) and
+        #    personal/organisation names. These were absent from this scrubber entirely,
+        #    so an SSN or PAN flowed straight through to the outbound payload. Reuse the
+        #    checksum-aware coreference sweep so invalid candidates are preserved.
+        working, identifier_counts = cls._redact_high_risk_identifiers(working)
+        for cat_key, n in identifier_counts.items():
+            if n:
+                counts[cat_key] = counts.get(cat_key, 0) + n
 
         # Collapse padding our space-wrapped tokens may introduce; harmless when absent.
         working = re.sub(r"[^\S\n]{2,}", " ", working)
