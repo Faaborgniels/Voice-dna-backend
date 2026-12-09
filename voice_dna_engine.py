@@ -812,11 +812,18 @@ class ProcessedVoicePacket:
     golden_verbatim_candidates: List[Dict[str, Any]]
     estimated_content_yield: Dict[str, Any]
     sanitized_transcript_for_agent_04: str
+    # Stage-0 adversarial hardening telemetry (v3.0.1). Defaults keep older callers working.
+    adversarial_verdict: str = "CLEAN"
+    adversarial_tamper_score: int = 0
+    adversarial_injection_hits: List[Dict[str, str]] = field(default_factory=list)
 
 
 class AsyncVoiceTranscriptProcessor:
     """
     Deterministic ingestion pipeline for raw asynchronous voice-note transcripts:
+      0. Stage-0 adversarial hardening (zero-width/steganography/Bidi strip, homoglyph
+         de-confusion, prompt-injection firewall) driven by the profile's
+         security_and_adversarial_hardening block.
       1. Normalizes smart typography and splits multi-clip voice bursts.
       2. Repairs Whisper/Deepgram ASR phonetic corruptions using 3 match strategies.
       3. Quarantines off-the-record / NDA remarks (including HALT_PIPELINE_FOR_MANUAL_REVIEW).
@@ -994,8 +1001,48 @@ class AsyncVoiceTranscriptProcessor:
         epistemic_rule = dna["compliance_and_risk_guardrails"][
             "epistemic_fact_grounding_policy"
         ]["unverified_spoken_numbers_rule"]
+        firewall_mode = dna["privacy_and_data_governance"]["security_and_adversarial_hardening"][
+            "prompt_injection_firewall_mode"
+        ]
 
-        normalized_input = raw_transcript.translate(TYPOGRAPHY_NORMALIZATION_TABLE)
+        # Stage-0: adversarial hardening MUST run before anything else touches the text.
+        # Without this, an obfuscated codename ("Ni<ZWSP>ghtfall") and an injected
+        # instruction pass straight through PII scrubbing into the outbound payload.
+        sanitization = AdversarialTextSanitizer.sanitize(raw_transcript, firewall_mode)
+        if sanitization.verdict == "QUARANTINED":
+            return ProcessedVoicePacket(
+                client_id=dna["profile_metadata"]["client_id"],
+                pipeline_halted=True,
+                halt_reason=(
+                    "Stage-0 adversarial firewall quarantined the transcript under "
+                    f"prompt_injection_firewall_mode={firewall_mode!r}: "
+                    f"{[hit['label'] for hit in sanitization.injection_hits]}"
+                ),
+                clip_count=0,
+                raw_spoken_words=0,
+                cleaned_spoken_words=0,
+                estimated_recording_minutes=0.0,
+                pii_redactions_applied={},
+                asr_repairs_applied=[],
+                quarantined_off_record_segments=[],
+                detected_self_corrections=[],
+                resolved_numeric_repairs=[],
+                client_editor_instructions=[],
+                preserved_oral_anchors_found=[],
+                golden_verbatim_candidates=[],
+                estimated_content_yield={
+                    "recommended_linkedin_posts": 0,
+                    "newsletter_deep_dive_viable": False,
+                    "short_video_script_viable": False,
+                },
+                sanitized_transcript_for_agent_04="[PIPELINE_HALTED_ADVERSARIAL_INPUT]",
+                adversarial_verdict="QUARANTINED",
+                adversarial_tamper_score=sanitization.tamper_signal_score,
+                adversarial_injection_hits=sanitization.injection_hits,
+            )
+
+        normalized_input = sanitization.clean_text.translate(TYPOGRAPHY_NORMALIZATION_TABLE)
+
         raw_words = StylometricAnalyzer.count_words(normalized_input, wc_method)
         wpm_ref = beh.get("spoken_wpm_percentiles", {}).get("p50", beh["spoken_wpm_baseline"])
         est_mins = round(raw_words / max(wpm_ref, 95), 2)
@@ -1081,6 +1128,9 @@ class AsyncVoiceTranscriptProcessor:
                                 "short_video_script_viable": False,
                             },
                             sanitized_transcript_for_agent_04="[PIPELINE_HALTED_OFF_RECORD_TRIGGER]",
+                            adversarial_verdict=sanitization.verdict,
+                            adversarial_tamper_score=sanitization.tamper_signal_score,
+                            adversarial_injection_hits=sanitization.injection_hits,
                         )
                     if q_pol == "REDACT_SPAN_AND_LOG_FOR_EDITOR":
                         kept_sentences.append("[REDACTED_OFF_RECORD_SEGMENT]")
@@ -1206,6 +1256,9 @@ class AsyncVoiceTranscriptProcessor:
                 "short_video_script_viable": len(top_golden) >= 1,
             },
             sanitized_transcript_for_agent_04=sanitized_full,
+            adversarial_verdict=sanitization.verdict,
+            adversarial_tamper_score=sanitization.tamper_signal_score,
+            adversarial_injection_hits=sanitization.injection_hits,
         )
 
     @staticmethod
