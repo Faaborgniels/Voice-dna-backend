@@ -6,7 +6,7 @@
 
 | Component | Observable behavior | Important limitations |
 |---|---|---|
-| `sanitize` | Separately detects a small set of injection signatures and removes/folds selected Unicode characters. A known injection can return exit 2 with `QUARANTINED`. | Not automatically called by `preprocess-voice`; not a complete prompt-injection defense; transformations may damage valid multilingual text and emoji. A clean result does not prove safety. |
+| `sanitize` | Detects a small set of injection signatures and removes/folds selected Unicode characters. The same Stage-0 pass runs inside `preprocess-voice` before other transcript processing. A known injection can return exit 2 with `QUARANTINED`. | Not a complete prompt-injection defense; transformations may damage valid multilingual text and emoji. A clean result does not prove safety. |
 | `preprocess-voice` | Works on transcripts. Runs Stage-0 adversarial sanitization first (halt on quarantine), then ASR substitutions, off-record rules, number markers and PII replacement including SSN, payment card, IBAN, IP, wallet, PERSON and ORG surfaces. | Full JSON includes quarantined off-record segments, editor instructions and corrections. PII detection misses names, organizations, indirect identifiers and formats. Do not pass the entire packet externally. |
 | `scrub-coref` | Separate HMAC-based tokenizing experiment with selected regex/checksum detection. | Returns plaintext entity values in `coreference_groups`, and can miss or misclassify identifiers. The fallback key is profile-derived and not secret; key lifecycle must be engineered. Token collisions, cross-document linkage and false negatives require separate evaluation. This command is not automatically used by preprocessing. |
 | `attribute` | Computes a function-word similarity and hand-weighted style score. | Not an independently calibrated probability, valid identity/authorship finding, AI detector or genuine validated Burrows Cosine Delta implementation. Short examples and training-set reuse make reported sample scores unreliable. Do not use for consequential decisions about a person. |
@@ -31,6 +31,23 @@ ID-token verification answers *who is calling*. It does not implement per-user
 authorization, tenant isolation in a database, quotas or rate limiting. A draft
 `firestore.rules` encodes the deny-by-default contract the data layer must
 follow, but it is not deployed and the backend does not use Firestore yet.
+
+## Follow-up review guardrails
+
+- `lint-draft` requires no `BLOCKER` and a score of at least 90. Each warning
+  costs 7 points, so two warnings produce 86 and do not pass. The score is still
+  a deterministic heuristic, not a calibrated quality or safety probability.
+- The adjective-triplet detector now accepts lists without an article and with
+  or without the Oxford comma, including "fast, cheap, and reliable". It uses a
+  curated adjective vocabulary rather than NLP; unlisted wording can still evade it.
+- `verify-chain` validates the history container, entries, field types and digest
+  shapes and reports malformed input as verification issues instead of raising.
+  `chain_root` returns `INVALID` for a malformed non-empty chain. The chain still
+  has no external trust anchor (see the limitation above).
+- API text fields and direct `AsyncVoiceTranscriptProcessor.process` calls are
+  capped at 100,000 characters. The direct engine guard runs before its
+  synchronous multi-pass pipeline; this bounds one request, but is not a rate
+  limit, concurrency quota or throughput guarantee.
 
 ## Known unenforced profile settings
 

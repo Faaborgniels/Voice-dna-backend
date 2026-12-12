@@ -40,7 +40,9 @@ uvicorn voice_dna_api:app --reload --port 8080
 ```
 
 All POST routes require a Firebase ID token — see `FIREBASE-AUTH-SETUP.md`.
-`GET /` and `GET /health` are public. Interactive docs at `/docs`.
+`GET /` and `GET /health` are public. Interactive docs at `/docs`. Text inputs
+are capped at 100,000 characters; direct `AsyncVoiceTranscriptProcessor.process`
+calls enforce the same ceiling before running the synchronous multi-pass pipeline.
 
 ## Test
 
@@ -64,8 +66,9 @@ Run `python3 voice_dna_engine.py --help` for all commands.
 - `preprocess-voice` runs Stage-0 adversarial hardening, ASR repair, off-record
   quarantine, PII scrubbing and Patch H numeric repair.
 - `lint-draft` returns `passed`, score, violations and review fields. A draft
-  passes when it has **no BLOCKER** violation and a score of at least 80;
-  warnings deduct 7 points each and never fail a draft on their own.
+  passes only when it has **no BLOCKER** and scores at least 90. Warnings deduct
+  7 points each: one warning scores 93 and may pass, while two score 86 and fail.
+  This deterministic score is a heuristic, not a calibrated measure of writing quality.
 - `compile-prompt` builds a channel contract. Output is XML-escaped and
   identity-redacted; review it before any external use.
 - `attribute` yields an experimental style score, not proven authorship or an AI

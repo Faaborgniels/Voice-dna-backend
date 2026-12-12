@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from firebase_auth import require_firebase_user
 from voice_dna_engine import (
     SCHEMA_VERSION,
+    MAX_TEXT_CHARS,
     AdversarialTextSanitizer,
     AsyncVoiceTranscriptProcessor,
     CoreferencePIIScrubber,
@@ -44,8 +45,6 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("voice_dna_api")
-
-MAX_TEXT_CHARS = 100_000
 
 app = FastAPI(
     title="Voice DNA Engine v3 API",

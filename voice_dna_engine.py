@@ -53,6 +53,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 SCHEMA_VERSION = "3.0.0"
 
+# Shared with the API request models and enforced again by direct engine callers.
+# The preprocessing pipeline is synchronous and performs several text-wide passes;
+# reject oversized input before doing any work.
+MAX_TEXT_CHARS = 100_000
+
+# Two WARNINGs cost 14 points (86/100) and must not be reported as a pass.
+MIN_PASSING_FIDELITY_SCORE = 90
+
 # Patch H: Normalize smart quotes, en/em dashes, and unicode ellipsis for deterministic matching
 TYPOGRAPHY_NORMALIZATION_TABLE = str.maketrans({
     "\u2019": "'",
@@ -134,11 +142,29 @@ PARTICIPIAL_TAIL_REGEX = re.compile(
     flags=re.IGNORECASE,
 )
 
+# A light-weight, curated adjective vocabulary keeps the detector dependency-free
+# while covering Oxford-comma/no-article forms such as "fast, cheap, and reliable".
+# It is a heuristic, not part-of-speech tagging; expand the list with regression tests.
+SYMMETRICAL_ADJECTIVE_TRIPLET_TERMS = (
+    "actionable", "affordable", "agile", "ambitious", "balanced", "bold", "brave",
+    "cheap", "clear", "clean", "coherent", "comprehensive", "consistent", "credible",
+    "creative", "crisp", "data-driven", "disciplined", "durable", "effective", "efficient",
+    "elegant", "fast", "focused", "fresh", "friendly", "good", "high-impact", "holistic",
+    "honest", "human", "important", "innovative", "intuitive", "lean", "lightweight",
+    "measurable", "meaningful", "modern", "nimble", "practical", "predictable", "proactive",
+    "profitable", "quick", "repeatable", "reliable", "resilient", "responsive", "robust",
+    "scalable", "seamless", "secure", "simple", "smart", "stable", "strategic", "strong",
+    "sustainable", "transparent", "useful", "valuable", "versatile", "visible",
+)
+_SYMMETRICAL_ADJECTIVE_ALTERNATION = "|".join(
+    re.escape(term)
+    for term in sorted(SYMMETRICAL_ADJECTIVE_TRIPLET_TERMS, key=len, reverse=True)
+)
 SYMMETRICAL_ADJECTIVE_TRIPLET_REGEX = re.compile(
-    r"\b(?:a|an|the|our|their|your)\s+"
-    r"(?:clear|scalable|repeatable|actionable|predictable|sustainable|robust|transparent|holistic|"
-    r"strategic|measurable|seamless|comprehensive|disciplined|data-driven|high-impact|proactive)"
-    r",\s*[a-z-]{4,18},\s*and\s+[a-z-]{4,18}\s+[a-z-]{3,20}\b",
+    rf"\b(?:(?:a|an|the|our|their|your)\s+)?"
+    rf"(?:{_SYMMETRICAL_ADJECTIVE_ALTERNATION})\s*,\s*"
+    rf"(?:{_SYMMETRICAL_ADJECTIVE_ALTERNATION})\s*,?\s+and\s+"
+    rf"(?:{_SYMMETRICAL_ADJECTIVE_ALTERNATION})\b",
     flags=re.IGNORECASE,
 )
 
@@ -1096,6 +1122,11 @@ class AsyncVoiceTranscriptProcessor:
 
     @classmethod
     def process(cls, raw_transcript: str, dna: Dict[str, Any]) -> ProcessedVoicePacket:
+        if len(raw_transcript) > MAX_TEXT_CHARS:
+            raise ValueError(
+                f"Transcript exceeds the {MAX_TEXT_CHARS:,}-character processing limit."
+            )
+
         avp = dna["async_voice_ingestion_profile"]
         beh = avp["speaking_behavior"]
         bridge = avp["oral_to_print_bridge"]
@@ -2158,6 +2189,7 @@ class ProvenanceHashChain:
     """
 
     HASHED_FIELDS = ("version", "changed_at_utc", "change_summary", "breaking_change", "prev_version_hash")
+    INVALID_ROOT = "INVALID"
 
     @classmethod
     def canonical_payload(cls, entry: Dict[str, Any]) -> str:
@@ -2189,26 +2221,94 @@ class ProvenanceHashChain:
 
     @classmethod
     def chain_root(cls, dna: Dict[str, Any]) -> str:
-        hist = dna.get("version_history") or []
-        return hist[-1]["entry_sha256"] if hist else "GENESIS"
+        """Return the latest well-formed digest, or a safe sentinel for bad input."""
+        if not isinstance(dna, dict):
+            return cls.INVALID_ROOT
+        hist = dna.get("version_history")
+        if hist is None:
+            return "GENESIS"
+        if not isinstance(hist, list):
+            return cls.INVALID_ROOT
+        if not hist:
+            return "GENESIS"
+        verified, _ = cls.verify(dna)
+        if not verified:
+            return cls.INVALID_ROOT
+        return hist[-1]["entry_sha256"]
 
     @classmethod
     def verify(cls, dna: Dict[str, Any]) -> Tuple[bool, List[str]]:
-        issues: List[str] = []
-        hist = dna.get("version_history") or []
+        """Verify untrusted profile data without allowing malformed entries to raise."""
+        if not isinstance(dna, dict):
+            return False, ["Voice DNA payload must be an object."]
+
+        hist = dna.get("version_history")
+        if hist is None:
+            return False, ["version_history is missing."]
+        if not isinstance(hist, list):
+            return False, ["version_history must be a list."]
         if not hist:
             return False, ["version_history is empty."]
+
+        issues: List[str] = []
+        expected_prev: Optional[str] = "GENESIS"
+        expected_types = {
+            "version": str,
+            "changed_at_utc": str,
+            "change_summary": str,
+            "breaking_change": bool,
+            "prev_version_hash": str,
+        }
+
         for idx, entry in enumerate(hist):
-            expected_prev = "GENESIS" if idx == 0 else hist[idx - 1]["entry_sha256"]
-            if entry["prev_version_hash"] != expected_prev:
-                issues.append(
-                    f"version_history[{idx}].prev_version_hash mismatch (expected {expected_prev[:12]}..., got {entry['prev_version_hash'][:12]}...)."
+            if not isinstance(entry, dict):
+                issues.append(f"version_history[{idx}] must be an object.")
+                expected_prev = None
+                continue
+
+            fields_valid = True
+            for field_name, expected_type in expected_types.items():
+                if field_name not in entry:
+                    issues.append(f"version_history[{idx}].{field_name} is missing.")
+                    fields_valid = False
+                    continue
+                value = entry[field_name]
+                type_is_valid = (
+                    type(value) is bool if expected_type is bool else isinstance(value, expected_type)
                 )
-            recomputed = cls.digest(entry)
-            if recomputed != entry["entry_sha256"]:
-                issues.append(
-                    f"version_history[{idx}].entry_sha256 tamper detected (stored {entry['entry_sha256'][:12]}..., recomputed {recomputed[:12]}...)."
-                )
+                if not type_is_valid:
+                    issues.append(
+                        f"version_history[{idx}].{field_name} must be {expected_type.__name__}."
+                    )
+                    fields_valid = False
+
+            actual_prev = entry.get("prev_version_hash")
+            if expected_prev is None:
+                if isinstance(actual_prev, str):
+                    issues.append(
+                        f"version_history[{idx}].prev_version_hash cannot be checked because the previous entry is malformed."
+                    )
+            elif isinstance(actual_prev, str) and actual_prev != expected_prev:
+                issues.append(f"version_history[{idx}].prev_version_hash does not match the previous entry.")
+
+            if "entry_sha256" not in entry:
+                issues.append(f"version_history[{idx}].entry_sha256 is missing.")
+                stored_hash = None
+            else:
+                stored_hash = entry["entry_sha256"]
+                if not isinstance(stored_hash, str) or re.fullmatch(r"[0-9a-f]{64}", stored_hash) is None:
+                    issues.append(
+                        f"version_history[{idx}].entry_sha256 must be a 64-character lowercase SHA-256 digest."
+                    )
+                    stored_hash = None
+
+            if fields_valid and stored_hash is not None:
+                if cls.digest(entry) != stored_hash:
+                    issues.append(f"version_history[{idx}].entry_sha256 tamper detected.")
+
+            # Later links are checked against the digest as stored in the prior entry.
+            expected_prev = stored_hash
+
         return (len(issues) == 0), issues
 
     @classmethod
@@ -2216,7 +2316,20 @@ class ProvenanceHashChain:
         cls, dna: Dict[str, Any], version: str, changed_at_utc: str, summary: str, breaking: bool
     ) -> Dict[str, Any]:
         updated = copy.deepcopy(dna)
+        history = updated.get("version_history")
+        if history is None:
+            history = []
+        elif not isinstance(history, list):
+            raise ValueError("Cannot append: version_history must be a list.")
+        elif history:
+            valid, issues = cls.verify(updated)
+            if not valid:
+                raise ValueError(f"Cannot append to an invalid version_history: {issues[0]}")
+
+        updated["version_history"] = history
         prev = cls.chain_root(updated)
+        if prev == cls.INVALID_ROOT:
+            raise ValueError("Cannot append: version_history has no valid chain root.")
         updated["version_history"].append(
             cls.make_entry(version, changed_at_utc, summary, breaking, prev)
         )
@@ -2255,6 +2368,14 @@ class DraftComplianceLinter:
     anti-AI, epistemic fact-grounding, link/hashtag/emoji, readability, fold, AI
     disclosure, and stylometric gates against Voice_DNA.json (v2.3.0).
     """
+
+    @staticmethod
+    def _score_violations(violations: List[LintViolation]) -> Tuple[int, bool]:
+        """Return the weighted fidelity score and explicit pass/fail decision."""
+        penalty = sum(22 if v.severity == "BLOCKER" else 7 for v in violations)
+        score = max(0, 100 - penalty)
+        has_blocker = any(v.severity == "BLOCKER" for v in violations)
+        return score, (not has_blocker and score >= MIN_PASSING_FIDELITY_SCORE)
 
     @classmethod
     def lint(cls, draft_text: str, channel: str, dna: Dict[str, Any]) -> LintReport:
@@ -2797,16 +2918,14 @@ class DraftComplianceLinter:
                     )
                 )
 
-        penalty = sum(22 if v.severity == "BLOCKER" else 7 for v in violations)
-        score = max(0, 100 - penalty)
-        has_blocker = any(v.severity == "BLOCKER" for v in violations)
+        score, passed = cls._score_violations(violations)
 
         hr_gate = comp["human_review_gate"]
         review_req = bool(hr_gate["enabled"] and channel in hr_gate["required_before_channels"])
 
         return LintReport(
             channel=channel,
-            passed=(not has_blocker and score >= 80),
+            passed=passed,
             fidelity_score=score,
             human_review_required=review_req,
             reviewer_role=hr_gate["reviewer_role"],
