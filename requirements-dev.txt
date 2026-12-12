@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27          # fastapi.testclient
+jsonschema>=4.20     # differential schema validation in tests

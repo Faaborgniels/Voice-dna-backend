@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run regression suite
+        run: pytest -q
+
+      - name: Run engine self-test
+        run: python voice_dna_engine.py selftest
+
+      - name: Compile every profile into every channel and parse the XML
+        run: |
+          python - <<'PY'
+          import json, pathlib, xml.etree.ElementTree as ET
+          from voice_dna_engine import PromptContractCompiler
+          for pf in sorted(pathlib.Path("profiles").glob("*.dna.json")):
+              dna = json.loads(pf.read_text(encoding="utf-8"))
+              for channel in dna["channel_profiles"]:
+                  ET.fromstring(PromptContractCompiler.compile(dna, channel))
+          print("all contracts well-formed")
+          PY

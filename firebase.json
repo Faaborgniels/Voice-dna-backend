@@ -1,0 +1,6 @@
+{
+  "//": "Firestore rules config. Rules are staged only; the backend does not use Firestore yet.",
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}
