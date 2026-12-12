@@ -1,14 +1,46 @@
-# Exported from Render on 2026-12-07T04:51:50Z
+# Render Blueprint for the Voice DNA API.
+#
+# Auth is hard-enforced: every POST route requires a Firebase ID token, so the
+# service needs Firebase configuration BEFORE the first deploy or every POST
+# returns 503.
+#
+# ---------------------------------------------------------------------------
+# Environment variables are managed in the Render Dashboard, NOT here.
+#
+# They are deliberately absent from the envVars block below. On a
+# Blueprint-managed service a sync reconciles the envVars it declares against
+# what is set on the service, and `sync: false` does not re-prompt once the
+# service exists. Declaring them here therefore risks blanking values that were
+# typed into the Dashboard, for no benefit. An omitted envVars key is left alone.
+#
+# Set these in Dashboard -> Environment:
+#   FIREBASE_PROJECT_ID             e.g. gen-lang-client-0391617156
+#   FIREBASE_SERVICE_ACCOUNT_FILE   /etc/secrets/firebase-admin.json
+#   VOICE_DNA_HMAC_KEY              openssl rand -base64 48
+#
+# And upload the service-account JSON via Dashboard -> Environment -> Secret
+# Files as `firebase-admin.json`.
+#
+# All of the above is available on the free (Hobby) plan. See
+# FIREBASE-AUTH-SETUP.md.
+# ---------------------------------------------------------------------------
 version: "1"
+
 services:
-- type: web
-  name: Voice-dna-backend-1
-  runtime: python
-  repo: https://github.com/Faaborgniels/Voice-dna-backend
-  plan: free
-  region: virginia
-  buildCommand: pip install -r requirements.txt
-  startCommand: uvicorn voice_dna_api:app --host 0.0.0.0 --port $PORT
-  autoDeployTrigger: checksPass
-  previews:
-    generation: automatic
+  - type: web
+    name: Voice-dna-backend-1
+    runtime: python
+    repo: https://github.com/Faaborgniels/Voice-dna-backend
+    # Keep this on the free instance. Do not switch to starter (paid) to "fix"
+    # anything here; the free instance is sufficient for this service.
+    plan: free
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn voice_dna_api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    # Deploys main after GitHub checks pass. This uses Render's GitHub App
+    # integration, which is free; it is unrelated to the Pro-only
+    # Integrations -> Webhooks feature.
+    autoDeployTrigger: checksPass
+    previews:
+      generation: automatic

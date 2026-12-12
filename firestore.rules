@@ -1,0 +1,72 @@
+rules_version = '2';
+
+// Firestore Security Rules — Voice DNA backend
+//
+// STATUS: STAGED SCAFFOLD. The backend does not read or write Firestore yet, so
+// these rules are not deployed by anything in this repo. They exist so the data
+// layer cannot be opened up by accident when it is added.
+//
+// Deployment:
+//   firebase deploy --only firestore:rules
+//
+// Design contract (keep these three clauses in sync with the API):
+//   1. Deny by default. Every collection must opt in explicitly.
+//   2. A document is owned by exactly one Firebase UID, recorded in `ownerUid`.
+//      Authentication alone is NOT authorization — a signed-in user must not be
+//      able to read another tenant's profile just because the API verified them.
+//   3. Voice DNA profiles, transcripts and drafts are sensitive. They are never
+//      publicly readable and never writable by the client; the backend writes
+//      them through the Admin SDK, which bypasses these rules by design.
+//
+// If the API later writes client documents directly from the app, add a narrow
+// `allow write: if request.auth.uid == resource.data.ownerUid && <field checks>`
+// clause rather than relaxing the blanket deny below.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: is the caller signed in with a verified, non-anonymous identity?
+    function signedIn() {
+      return request.auth != null
+          && request.auth.token.email_verified == true;
+    }
+
+    // Helper: does the caller own this document?
+    function isOwner(resourceData) {
+      return signedIn() && resourceData.ownerUid == request.auth.uid;
+    }
+
+    // ---- Voice DNA profiles -------------------------------------------------
+    // Read: owner only. Write: Admin SDK only (server-side validation pipeline
+    // must run the schema + provenance checks before persisting).
+    match /voiceDnaProfiles/{profileId} {
+      allow read: if isOwner(resource.data);
+      allow write: if false;
+    }
+
+    // ---- Raw transcripts ----------------------------------------------------
+    // Never client-readable: raw voice notes contain un-scrubbed PII and are the
+    // highest-risk artefact in the system.
+    match /transcripts/{transcriptId} {
+      allow read, write: if false;
+    }
+
+    // ---- Drafts -------------------------------------------------------------
+    match /drafts/{draftId} {
+      allow read: if isOwner(resource.data);
+      allow write: if false;
+    }
+
+    // ---- Audit / provenance trail ------------------------------------------
+    // Append-only from the server. Clients can read their own entries.
+    match /auditLog/{entryId} {
+      allow read: if isOwner(resource.data);
+      allow create, update, delete: if false;
+    }
+
+    // ---- Everything else ----------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
