@@ -109,6 +109,25 @@ def test_lint_works_with_valid_profile(client, dna):
     assert response.json()["passed"] is True
 
 
+def test_verify_chain_valid_profile(client, dna):
+    response = client.post("/api/v3/verify-chain", json={"dna": dna})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["verified"] is True
+    assert body["chain_root"] == dna["version_history"][-1]["entry_sha256"]
+
+
+def test_verify_chain_malformed_history_returns_issues_not_500(client):
+    response = client.post(
+        "/api/v3/verify-chain", json={"dna": {"version_history": [{}]}}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["verified"] is False
+    assert body["issues"]
+    assert body["chain_root"] == "INVALID"
+
+
 def test_enum_fields_are_constrained(client, dna):
     """An unconstrained str used to reach the engine and needed a 400 by hand."""
     response = client.post(

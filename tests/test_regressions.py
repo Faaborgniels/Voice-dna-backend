@@ -23,8 +23,12 @@ from voice_dna_engine import (
     AsyncVoiceTranscriptProcessor,
     CoreferencePIIScrubber,
     DraftComplianceLinter,
+    LintViolation,
+    MAX_TEXT_CHARS,
     PreInferencePIIScrubber,
     PromptContractCompiler,
+    ProvenanceHashChain,
+    StylometricAnalyzer,
     VoiceDNASchemaValidator,
 )
 
@@ -63,6 +67,13 @@ def test_all_profiles_match_official_jsonschema():
 
 
 # ------------------------------------------------- P0: Stage-0 in preprocess-voice
+
+
+def test_preprocess_rejects_oversized_transcripts_before_profile_access():
+    """The direct engine/CLI path must enforce the same bound as the API."""
+    oversized = "x" * max(MAX_TEXT_CHARS + 1, 1_000_000)
+    with pytest.raises(ValueError, match="100,000-character processing limit"):
+        AsyncVoiceTranscriptProcessor.process(oversized, {})
 
 
 def test_preprocess_quarantines_prompt_injection(cfo):
@@ -220,6 +231,84 @@ def test_gold_drafts_still_score_full_marks(cfo):
         )
         assert report.passed, report.violations
         assert report.fidelity_score >= 100
+
+
+def test_two_warning_penalties_do_not_pass():
+    warnings = [
+        LintViolation("WARN_A", "WARNING", "warning A"),
+        LintViolation("WARN_B", "WARNING", "warning B"),
+    ]
+    assert DraftComplianceLinter._score_violations(warnings) == (86, False)
+    assert DraftComplianceLinter._score_violations(warnings[:1]) == (93, True)
+    assert DraftComplianceLinter._score_violations(
+        [LintViolation("BLOCK", "BLOCKER", "blocker")]
+    ) == (78, False)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fast, cheap, and reliable.",
+        "Growth needs to be clear, scalable and repeatable.",
+        "A clear, predictable, and sustainable operating model.",
+    ],
+)
+def test_adjective_triplet_detector_handles_common_forms(text):
+    assert StylometricAnalyzer.analyze(text).adjective_triplet_count == 1
+
+
+def test_adjective_triplet_detector_does_not_flag_noun_lists():
+    assert StylometricAnalyzer.analyze(
+        "Founders, operators, and clients reviewed the plan."
+    ).adjective_triplet_count == 0
+
+
+def test_shipped_provenance_chains_verify():
+    for profile_path in PROFILES:
+        dna = json.loads(profile_path.read_text(encoding="utf-8"))
+        verified, issues = ProvenanceHashChain.verify(dna)
+        assert verified, f"{profile_path.name}: {issues}"
+        assert ProvenanceHashChain.chain_root(dna) != ProvenanceHashChain.INVALID_ROOT
+
+
+def test_chain_root_is_invalid_when_an_earlier_entry_is_tampered(cfo):
+    tampered = json.loads(json.dumps(cfo))
+    tampered["version_history"][0]["change_summary"] += " changed"
+    assert ProvenanceHashChain.chain_root(tampered) == ProvenanceHashChain.INVALID_ROOT
+
+
+def test_append_refuses_to_extend_tampered_provenance(cfo):
+    tampered = json.loads(json.dumps(cfo))
+    tampered["version_history"][0]["change_summary"] += " changed"
+    with pytest.raises(ValueError, match="invalid version_history"):
+        ProvenanceHashChain.append(
+            tampered, "3.0.1", "2026-12-09T00:00:00Z", "follow-up", False
+        )
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        None,
+        "not-a-list",
+        [None],
+        [{}],
+        [{"entry_sha256": "not-a-digest"}],
+    ],
+)
+def test_malformed_provenance_history_returns_issues_without_raising(history):
+    payload = {"version_history": history}
+    verified, issues = ProvenanceHashChain.verify(payload)
+    assert verified is False
+    assert issues
+    assert isinstance(ProvenanceHashChain.chain_root(payload), str)
+
+
+def test_non_object_provenance_payload_is_rejected_safely():
+    verified, issues = ProvenanceHashChain.verify(None)
+    assert verified is False
+    assert issues == ["Voice DNA payload must be an object."]
+    assert ProvenanceHashChain.chain_root(None) == ProvenanceHashChain.INVALID_ROOT
 
 
 def test_sanitizer_verdicts():

@@ -32,6 +32,23 @@ authorization, tenant isolation in a database, quotas or rate limiting. A draft
 `firestore.rules` encodes the deny-by-default contract the data layer must
 follow, but it is not deployed and the backend does not use Firestore yet.
 
+## Follow-up review guardrails
+
+- `lint-draft` requires no `BLOCKER` and a score of at least 90. Each warning
+  costs 7 points, so two warnings produce 86 and do not pass. The score is still
+  a deterministic heuristic, not a calibrated quality or safety probability.
+- The adjective-triplet detector now accepts lists without an article and with
+  or without the Oxford comma, including "fast, cheap, and reliable". It uses a
+  curated adjective vocabulary rather than NLP; unlisted wording can still evade it.
+- `verify-chain` validates the history container, entries, field types and digest
+  shapes and reports malformed input as verification issues instead of raising.
+  `chain_root` returns `INVALID` for a malformed non-empty chain. The chain still
+  has no external trust anchor (see the limitation above).
+- API text fields and direct `AsyncVoiceTranscriptProcessor.process` calls are
+  capped at 100,000 characters. The direct engine guard runs before its
+  synchronous multi-pass pipeline; this bounds one request, but is not a rate
+  limit, concurrency quota or throughput guarantee.
+
 ## Known unenforced profile settings
 
 These fields are schema-validated and appear in the profiles, but no code reads
