@@ -1,92 +1,108 @@
-# Voice DNA API — Public Launch Readiness Checklist
+# Voximile — Ghostwriting Engine Progress & Launch Checklist
 
-This is a practical launch plan for the current **text-processing API**, not a claim of security certification or legal compliance. The repository contains the engine and API; it does **not** contain the user-facing frontend, audio transcription, an LLM integration, or a Firestore data layer.
+A living tracker for building Voximile into a useful, safe, free-tier-conscious ghostwriting product. Check items off as we complete them. This is a project plan, not a security certification or legal review.
 
-**Current recommendation:** not ready for unrestricted public signup yet. A small invite-only beta is possible after the launch blockers below are closed, especially the real-token test, user access policy, frontend/CORS work, and abuse controls. Keep the beta small on the free hosting tier.
+## Product goal
 
-## Status known from this project
+**Target user flow (to confirm for v1):**
 
-- [x] PR #1 merged: Firebase ID-token authentication is required on POST routes. [PR #1](https://github.com/Faaborgniels/Voice-dna-backend/pull/1)
-- [x] PR #2 merged: deferred linter, provenance, and input-bound fixes. [PR #2](https://github.com/Faaborgniels/Voice-dna-backend/pull/2)
-- [x] The regression/API suite passed in CI (65 tests at the time of PR #2).
-- [x] Render reported a successful manual deployment of merge commit `e3a565e` (shown in the user-provided screenshot).
-- [x] `GET /health` returned 200. This is a **liveness check only**; it does not prove Firebase is configured or that a signed-in request works.
+1. A user signs in and creates or imports a Voice DNA profile.
+2. They provide a brief or transcript and choose a writing channel.
+3. Voximile produces a draft in that voice.
+4. The user reviews, edits and checks the draft, then copies or exports it.
+
+**Important current gap:** this repository contains text preprocessing, profile validation, prompt compilation and draft linting, but **no user-facing app and no model call that generates a draft**. It is a backend foundation, not yet a complete ghostwriting product. It also does not transcribe audio or store profiles in Firestore.
+
+### Progress snapshot
+
+| Area | Status | What that means |
+|---|---|---|
+| Voice-DNA text engine | ✅ Foundation built | Validation, preprocessing, redaction heuristics, prompt compilation, linting and provenance tools are present. |
+| Firebase authentication | 🟡 Gate deployed; end-to-end incomplete | POST routes require a Firebase ID token. A real signed-in request returning 200 has not yet been confirmed. |
+| Render deployment | 🟡 Deployed manually | Render reported merge commit `e3a565e` deployed successfully; `/health` returns 200. Confirm this was the main service and check auto-deploy. |
+| Ghostwriting generation | ⬜ Not built | There is no LLM/provider integration in this backend yet. |
+| User-facing product | ⬜ Not in this repository | The actual frontend/Netlify source has not been identified or reviewed; that work is deferred. |
+| Public-launch safeguards | ⬜ Incomplete | CORS, account-level access policy, quotas/rate limits, whole-body limits, and privacy/operations work remain. |
+| Data persistence | ⬜ Decision needed | The backend is currently stateless; Firestore rules are only a scaffold. Decide whether v1 saves anything. |
+
+**Overall:** backend foundation is in place; Voximile is **not ready for unrestricted public signup**. Keep any early test small and invitation-only until the P0 items below are complete.
+
+## Completed so far
+
+- [x] PR #1 merged: Firebase ID-token authentication required on POST routes. [PR #1](https://github.com/Faaborgniels/Voice-dna-backend/pull/1)
+- [x] PR #2 merged: linter threshold, adjective-triplet detection, provenance validation and input-bound follow-ups. [PR #2](https://github.com/Faaborgniels/Voice-dna-backend/pull/2)
+- [x] Regression/API suite passed in CI (65 tests at the time of PR #2).
+- [x] Render reported a successful manual deployment of merge commit `e3a565e` (per the screenshot shared in chat).
+- [x] `GET /health` returned 200. This only means the process is alive; it does not verify Firebase configuration or signed-in access.
 - [x] The unauthenticated POST response showed “A valid Firebase sign-in is required.”
-- [ ] Confirm the HTTP status for that POST was **401** (the response body alone does not show the status).
-- [x] Firebase project/service-account/HMAC environment setup was reported as complete in Render. Never copy those secret values into this file, GitHub, or the frontend.
-- [ ] Send a real Firebase ID token from the actual signed-in app and confirm a protected POST succeeds with 200.
-- [ ] Identify and review the actual frontend source and its Netlify build settings. The backend repository has no frontend code; this review was deferred.
-- [ ] Confirm the successful Render deployment was the **main production service**, and verify the dashboard’s branch/auto-deploy settings. The screenshot says this deployment was manually triggered.
+- [x] Render Firebase/HMAC environment settings and service-account Secret File were reported configured. Do not copy secret values into this checklist, GitHub, or frontend code.
+- [ ] Confirm the unauthenticated POST's **HTTP status** was 401; the response body alone does not show the status.
+- [ ] Send a real Firebase ID token from the actual signed-in app and confirm a protected POST returns 200.
+- [ ] Confirm the successful Render deploy was the main production service. The screenshot says it was triggered manually.
+- [ ] Review the actual frontend repository and Netlify build settings. Deferred for another day.
 
-### Confirmed gaps to resolve
+## Next steps in order
 
-- The API has no CORS middleware, which blocks browser calls from a separate Netlify origin until an origin allowlist is added.
-- The verified Firebase user is currently accepted as `_user` but not used for per-user authorization; no request quotas or rate limiter are implemented.
-- There is no whole-request-body limit. Text fields are capped at 100,000 characters, but JSON profiles and the complete request can still be large.
-- Firestore rules are only a scaffold; the backend has no Firestore data layer. The actual frontend is outside this repository.
+### Phase 1 — Decide the first useful Voximile release
 
-## P0 — Required before inviting real users
+- [ ] Pick the first target user and one clear v1 use case (for example, turn a transcript/brief into one LinkedIn post in the user's voice).
+- [ ] Decide whether v1 accepts typed text/transcripts only or also needs audio transcription. The current backend accepts text; it does not transcribe audio.
+- [ ] Decide whether the output should be generated inside Voximile or whether v1 only prepares a prompt for the user's chosen writing tool.
+- [ ] Choose a generation strategy that genuinely fits the $0 budget. Verify provider limits, data-retention terms and whether a public free tier is allowed. Do not expose any provider key in browser code. If no sustainable free generation option exists, keep v1 as prompt preparation + user-supplied generation rather than promising in-app AI writing.
+- [ ] Decide whether user profiles/drafts are saved or must be re-uploaded each session. The backend currently has no persistence.
 
-### 1. Authentication and who is allowed to use the API
+### Phase 2 — Complete the core product flow
 
-- [ ] From the production app, sign in through Firebase Authentication and send a fresh **Firebase ID token** in `Authorization: Bearer <token>` to a protected POST route; confirm 200.
-- [ ] Verify missing, invalid, expired, revoked, and wrong-project tokens are rejected with the documented status codes. Do not paste tokens into chat, URLs, logs, screenshots, or this repository.
-- [ ] Decide who may create accounts. Authentication proves a caller has an account; it does not decide whether that caller is allowed to use the product.
-- [ ] For an invite-only beta, enforce a server-side UID allowlist or role/custom-claim check before processing requests. For open signup, explicitly approve that policy and add usage quotas first. The current route handlers receive the verified user but do not apply per-user authorization or quotas.
-- [ ] Keep the Firebase Admin service account and `VOICE_DNA_HMAC_KEY` only in Render secrets. Use least-privilege service-account permissions and document a rotation procedure.
+- [ ] Find or build the frontend and record its repository, production URL, Netlify base directory and build command.
+- [ ] Build the basic screens: sign-in, create/import Voice DNA, provide brief/transcript, choose channel, generate or prepare prompt, review/edit, lint, copy/export.
+- [ ] Connect Firebase Authentication in the frontend. Fetch fresh Firebase ID tokens and attach `Authorization: Bearer <token>` to every protected POST.
+- [ ] Add clear user-facing handling for 401 (sign-in/refresh), 422 (fix input), 503 (retry later), network errors and Render cold starts.
+- [ ] Add CORS middleware to the API for the exact production frontend origin and intentional local-dev origins. Allow `Authorization` and `Content-Type`; do not use `*` as a shortcut.
+- [ ] Test the flow in a clean browser: sign in, make a protected request, sign out, and ensure the frontend clears its session. Client sign-out does not revoke an already-issued ID token; test server-side revocation separately.
 
-### 2. Real frontend connection and browser security
+### Phase 3 — Close the public-use safety gates (P0)
 
-- [ ] Find the GitHub repository and production URL for the actual frontend; record its Netlify base directory and build command. Do not guess based on a project name.
-- [ ] Make the frontend sign users in with Firebase Auth, call the Firebase SDK for a fresh ID token, and attach it to **every** protected POST.
-- [ ] Handle 401 (re-authenticate/refresh), 422 (fix the submitted data), 503 (temporary server/Firebase problem), and network/cold-start errors with clear user-facing messages.
-- [ ] Add CORS middleware to the API with an allowlist of exact production frontend origins (and deliberate local-development origins). Allow the `Authorization` and `Content-Type` headers. Do not use `*` as a shortcut for an authenticated browser app.
-- [ ] Confirm all browser/API traffic uses HTTPS. Never place Firebase service-account JSON or the server HMAC key in frontend code or Netlify public environment variables.
-- [ ] Test the production frontend in a clean browser session: sign in, make one
-  protected request, sign out, and confirm the frontend clears its session and
-  does not send the token afterward. Client sign-out alone does not revoke an
-  already-issued ID token; test server-side revocation separately.
+#### Authentication and access policy
 
-### 3. Abuse, request size, and free-tier limits
+- [ ] From the **main production service**, confirm a POST with no token returns HTTP 401.
+- [ ] From the real signed-in frontend, confirm a valid ID token returns 200. Also test invalid, expired, revoked and wrong-project tokens.
+- [ ] Decide who may create accounts. Authentication proves identity; it does not decide whether the account is authorized to use Voximile.
+- [ ] For an invite-only beta, enforce a server-side UID allowlist or role/custom-claim check. For open signup, explicitly accept that policy and add quotas before opening access. Current route handlers receive the verified user but do not apply per-user authorization or quotas.
+- [ ] Keep Firebase Admin credentials and `VOICE_DNA_HMAC_KEY` in Render secrets only. Use least privilege and document key rotation. Never send a Firebase ID token in a URL or log it.
 
-- [ ] Add a maximum **whole HTTP request-body** size and limits on profile JSON depth/size. Text fields have a 100,000-character ceiling, but that alone does not cap the complete JSON body or a large profile.
-- [ ] Add a conservative per-user request quota/rate limit and a concurrency/timeout policy. Avoid relying only on an in-memory counter; it resets on restarts and may not be shared across workers.
-- [ ] Keep the first release invite-only until abuse controls are tested. A valid Firebase account currently reaches the POST routes; authentication by itself is not a rate limit.
-- [ ] Test representative and maximum-sized valid requests on Render Free for latency and memory; stop if the service restarts, times out, or becomes unstable.
-- [ ] Review current Render and Firebase free-tier quotas in their dashboards and set a usage-check routine. Expect cold starts and limited capacity; do not promise uptime or throughput the free plan cannot provide. Keep the launch small rather than switching to a paid tier.
-- [ ] Add a post-deploy smoke check that verifies `/health` and that an unauthenticated POST is rejected. Treat this as a deployment check, not a substitute for the valid-token test.
+#### Abuse, limits and free-tier capacity
 
-## P1 — Required before broad public access
+- [ ] Add a maximum whole-request-body size and limits on profile JSON depth/size. Text fields are capped at 100,000 characters, but the complete JSON body/profile is not currently bounded.
+- [ ] Add conservative per-user quotas/rate limits and a concurrency/timeout policy. An in-memory counter alone resets on restart and may not be shared across workers.
+- [ ] Keep initial access invitation-only until the abuse controls are tested; a valid Firebase user can currently reach POST routes, and authentication is not a rate limit.
+- [ ] Test typical and maximum-sized valid requests on Render Free for latency and memory. Expect cold starts and limited capacity; do not promise uptime/throughput the free plan cannot provide.
+- [ ] Review current Render and Firebase free-tier quotas in their dashboards. Keep the launch small and pause if usage approaches limits; this plan assumes no paid upgrades.
+- [ ] Add a post-deploy smoke check for `/health` and an unauthenticated POST rejection. This does not replace the real-token test.
 
-### 4. Privacy, consent, and product claims
+### Phase 4 — Privacy, data and honest product claims (P1)
 
-- [ ] Publish a plain-language Privacy Notice and Terms before accepting public submissions. State what text is sent, why it is processed, where it goes, how long it is retained, and how users can request deletion.
-- [ ] Verify the actual end-to-end data flow (including the frontend and any transcription/AI providers). The backend repository itself does not implement audio transcription, external LLM calls, or Firestore persistence; do not claim those behaviors without checking the deployed product.
-- [ ] Explain that PII scrubbing and prompt-injection detection are heuristic and can miss cases. Do not promise that submitted text is fully anonymized or safe to share.
-- [ ] Ask for consent before processing another person’s transcript. Start the beta with synthetic/non-sensitive examples; do not invite sensitive regulated data without a separate security and legal review.
-- [ ] Describe the engine accurately: it processes text, and its style/forensic scores are experimental heuristics—not a validated identity/authorship finding, biometric voice identification, or reliable AI detector.
-- [ ] Review request logs, error logs, analytics, and frontend storage to ensure they do not retain raw transcripts, ID tokens, or secrets unexpectedly. Define a deletion/support contact and incident-response steps.
-- [ ] Decide whether `/docs` and `/openapi.json` should be public. They currently describe the API; they must not expose credentials or private data.
+- [ ] Publish a plain-language Privacy Notice and Terms before accepting public submissions. Explain what is sent, why, where it goes, retention, deletion and support contact.
+- [ ] Verify the whole product's data flow, including frontend, analytics and any transcription/AI provider. The backend itself does not call an external LLM, transcribe audio or store data in Firestore.
+- [ ] Decide and document retention/deletion. Check Render logs, error logs, analytics and browser storage for raw transcripts, ID tokens or secrets.
+- [ ] Ask for consent before processing another person's transcript. Start with synthetic/non-sensitive examples; do not invite regulated sensitive data without separate security and legal review.
+- [ ] Explain that PII redaction and prompt-injection detection are heuristics that can miss cases; never promise complete anonymization.
+- [ ] Describe the engine accurately: text-based experimental style/forensic scores are not validated identity/authorship findings, biometric voice identification or reliable AI detection.
+- [ ] Decide whether `/docs` and `/openapi.json` should remain public; ensure they expose no secrets or private data.
 
-### 5. Data storage and tenant isolation
+### Phase 5 — Persistence, testing and operations (P1)
 
-- [x] Current backend has no Firestore data layer; `firestore.rules` is a scaffold and is not deployed. Do not represent profiles or transcripts as saved in this backend.
-- [ ] If persistence is added, enforce ownership on the server using verified `uid`, deploy owner-only Firestore rules, and test them with the Firebase Emulator before storing real user data.
-- [ ] If the service remains stateless, confirm no proxy, frontend, analytics, or logging service is persisting data behind the scenes and document that behavior accurately.
+- [x] The backend has no Firestore data layer; `firestore.rules` is a scaffold and is not deployed. Do not claim this backend saves profiles/drafts.
+- [ ] If persistence is added, enforce ownership using the verified UID, deploy owner-only Firestore rules, and test with the Firebase Emulator before storing user data.
+- [ ] Add tests for CORS, whole-body limits, the access policy/quotas and response behavior for each route.
+- [ ] Add dependency/security review (for example, Dependabot plus a free CI vulnerability scan) and review updates deliberately.
+- [ ] Confirm Render's Git branch is `main` and auto-deploy is enabled after checks pass. The Blueprint specifies this, but the latest deployment screenshot shows a manual trigger.
+- [ ] Write a rollback procedure: redeploy the last good commit and pause signups if errors, abuse or usage spike.
+- [ ] Decide how to monitor failed requests and free-tier usage without logging tokens or raw transcripts.
 
-### 6. Reliability and maintenance
+## Release gates
 
-- [ ] Keep CI required for pull requests and confirm the current `main` branch checks pass before release. The existing tests are valuable but do not include a live signed-in Firebase end-to-end test.
-- [ ] Add tests for CORS, whole-body limits, the access policy/quota, and the response behavior for each public route.
-- [ ] Add dependency/security review (for example, Dependabot and a free CI vulnerability scan); review and update dependencies deliberately rather than leaving vulnerable versions indefinitely.
-- [ ] Check Render’s `main` branch and auto-deploy setting. The Blueprint specifies deploy after checks pass, but the latest deployment screenshot shows a manual trigger.
-- [ ] Make a short rollback procedure: know how to redeploy the last good commit and disable signups if errors or abuse spike.
-- [ ] Document support contact, known limitations, and how users report an error or request account/data deletion.
+1. **Internal test:** synthetic data only; complete the signed-in 200 and unauthenticated 401 checks.
+2. **Invite-only beta:** only after account access is restricted, CORS works, and request/usage limits are in place; monitor reliability and free-tier usage.
+3. **Broader public release:** only after the real frontend flow, generation strategy, privacy/retention terms, access policy, quotas, monitoring and rollback are tested.
 
-## Release sequence and go/no-go
-
-1. **Internal test:** synthetic profiles only; close all P0 items and verify both unauthenticated 401 and valid-token 200 on the production service.
-2. **Invite-only beta:** allowlisted users, conservative quotas, no sensitive data, monitor failures and free-tier usage. Pause if costs, abuse, or reliability are unclear.
-3. **Broader public access:** proceed only after the frontend/CORS, privacy notice, access policy, request limits, quota controls, monitoring, and rollback steps are complete and tested.
-
-**Do not treat a successful deploy or `/health` 200 as launch approval.** Those confirm that the service is up, not that identity, authorization, privacy, browser access, abuse protection, or capacity is ready for the public.
+**Do not treat a successful deploy or `/health` 200 as launch approval.** They confirm the process is up, not that the complete product can safely generate drafts for public users.
