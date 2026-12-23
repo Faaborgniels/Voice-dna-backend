@@ -1,6 +1,25 @@
+# Python & server logs
 __pycache__/
-*.pyc
+*.py[cod]
 uvicorn.log
-.env
+.pytest_cache/
 .venv/
 venv/
+local-run/
+
+# Environment & secrets (patterns only — never put real values here)
+.env
+.env.*
+*.env
+!.env.example
+secrets/
+.secrets/
+firebase-service-account.json
+*service-account*.json
+*adminsdk*.json
+*credentials*.json
+*secret*.json
+*.pem
+*.key
+*.p12
+*.pfx
