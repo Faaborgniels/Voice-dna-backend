@@ -1,8 +1,9 @@
 # Async Voice DNA v3.0.0 — Developer Quick Start
 
-This repository is a **local editorial prototype plus a deployed API wrapper**.
-It contains a Draft 2020-12 JSON schema, a Python engine, a FastAPI service,
-fictional sample profiles and sample text.
+The deployed service is the **Voximile Voice DNA v3 API** in
+`voice_dna_backend/`, backed by its engine and server-side profiles. Render
+builds from that directory. The older command-line editorial prototype remains
+available in the repository root.
 
 It does **not** contain audio transcription, model API calls, a client portal, a
 scheduler, security certification, actual audio deletion, or an access-control
@@ -16,7 +17,16 @@ Commands below run from the repository root.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt      # runtime + pytest + jsonschema
+pip install -r requirements-dev.txt      # legacy prototype + test dependencies
+```
+
+To run the deployed v3 API locally, create an environment in `voice_dna_backend`
+and install its requirements:
+
+```bash
+cd voice_dna_backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
 ## Run the included samples
@@ -36,22 +46,25 @@ These use synthetic data. A `0` exit code is not a privacy or safety guarantee.
 ## Run the API locally
 
 ```bash
-uvicorn voice_dna_api:app --reload --port 8080
+cd voice_dna_backend
+APP_ENV=development uvicorn app.main:app --reload --port 8080
 ```
 
-All POST routes require a Firebase ID token — see `FIREBASE-AUTH-SETUP.md`.
-`GET /` and `GET /health` are public. Interactive docs at `/docs`. Text inputs
-are capped at 100,000 characters; direct `AsyncVoiceTranscriptProcessor.process`
-calls enforce the same ceiling before running the synchronous multi-pass pipeline.
+`GET /api/v3/health` is public. POST routes require a Firebase ID token and
+Firebase App Check token; workspace ownership is checked against Firestore by
+default. See `FIREBASE-AUTH-SETUP.md` for credentials and service configuration.
+Interactive docs are available at `/docs` in development only.
 
 ## Test
 
 ```bash
-pytest -q                    # regression + API suite
+pytest -q                    # legacy engine and API regression suite (repository root)
+(cd voice_dna_backend && pytest -q)  # deployed v3 API suite
 python3 voice_dna_engine.py selftest
 ```
 
-CI (`.github/workflows/ci.yml`) runs both on every push and pull request.
+CI (`.github/workflows/ci.yml`) runs both backend test suites on every push and
+pull request.
 
 > Note: `selftest` is built from bare `assert` statements. Running
 > `python3 -O voice_dna_engine.py selftest` silently disables every check and

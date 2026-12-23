@@ -1,51 +1,45 @@
-# Firebase Authentication + Firestore rules
+# Firebase Authentication, App Check, and Firestore access
 
-This service requires a **Firebase ID token** on every POST route. Root and health
-routes stay public. Tokens are verified server-side with `check_revoked=True` and
-the dependency **fails closed**: no token, a bad token, or a misconfigured server
-all deny access.
+The v3 API requires a **Firebase ID token** and **Firebase App Check token** on
+every POST route. `/api/v3/health` is public. Tokens are verified server-side
+with `check_revoked=True`; workspace ownership is checked against Firestore by
+default. Missing credentials or failed verification deny the request.
 
 ## 1. Configure the Render service
 
 Do this on the Render service that runs the API — never in the client app.
 
 1. Create a service-account JSON for the Firebase project the app signs into.
-   Grant only the Firebase Authentication permissions required for user lookup
-   (revocation checks). Do **not** use a project-owner credential.
+   Grant only the permissions needed to verify Firebase ID tokens, verify App
+   Check tokens, and read the backend's Firestore client grants and voice
+   profiles. Do **not** use a project-owner credential.
 2. Add it to Render as a **Secret File** (`/etc/secrets/firebase-admin.json`).
 3. Set these environment variables on the Render service:
 
    | Variable | Value |
    | --- | --- |
    | `FIREBASE_PROJECT_ID` | e.g. `gen-lang-client-0391617156` |
-   | `FIREBASE_SERVICE_ACCOUNT_FILE` | `/etc/secrets/firebase-admin.json` |
-   | `VOICE_DNA_HMAC_KEY` | long random secret (see below) |
-
-   Alternatively set `FIREBASE_SERVICE_ACCOUNT_JSON` to the full JSON string if
-   your secret manager injects secrets inline instead of as a file.
-
-4. `VOICE_DNA_HMAC_KEY` is what makes coreference pseudonyms unlinkable across
-   documents. If it is unset, `CoreferencePIIScrubber` falls back to a key
-   derived from *profile data*, which is not secret. Always set it in production.
+   | `GOOGLE_APPLICATION_CREDENTIALS` | `/etc/secrets/firebase-admin.json` |
+   | `FIRESTORE_DATABASE_ID` | Optional; defaults to the app database |
 
 ## 2. Deploy order matters
 
-Auth is hard-enforced, so a deploy before the secret exists returns **503** on
-every POST. Configure Render first, then deploy.
+Authentication and Firestore ownership checks are enabled by default. Configure
+the secret file and environment variables before testing authenticated routes.
 
 ```bash
-# 1. push, then wait for CI to pass
+# 1. push the branch, then open a pull request and wait for CI to pass
 git push origin <branch>
 
 # 2. set the env vars + Secret File in the Render dashboard
 
 # 3. verify the deployed service
-curl -s https://<service>.onrender.com/health
-#   -> {"status":"ok","engineVersion":"3.0.0","authRequired":true}
+curl -s https://<service>.onrender.com/api/v3/health
+#   -> status "ok" when the engine and schema are loaded
 
 curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-  https://<service>.onrender.com/api/v3/validate \
-  -H 'Content-Type: application/json' -d '{"dna":{}}'
+  https://<service>.onrender.com/api/v3/validate-profile \
+  -H 'Content-Type: application/json' -d '{}'
 #   -> 401   (no token)
 ```
 
@@ -72,9 +66,9 @@ ID tokens expire after an hour. Fetch a fresh one per call; never persist or log
 
 ## 5. Firestore rules (staged)
 
-`firestore.rules` is included but **not deployed** — the backend does not use
-Firestore yet. It is a deny-by-default scaffold encoding the contract the data
-layer must follow when it is added:
+`firestore.rules` is included but **not deployed**. The backend reads
+server-managed grants and voice-profile records using the Admin SDK, which
+bypasses Firestore Security Rules:
 
 - every document carries `ownerUid`; reads are owner-only
 - raw transcripts are never client-readable (they are un-scrubbed PII)
@@ -82,13 +76,12 @@ layer must follow when it is added:
 - authentication is not authorization: a valid token does not grant access to
   another tenant's document
 
-Deploy with `firebase deploy --only firestore:rules` once a data layer exists,
-and add tests with the Firebase emulator first.
+Before deploying rules, validate them with the Firebase emulator and confirm
+they match the app's intended direct-client access.
 
 ## Explicitly out of scope
 
 ID-token verification answers *who is calling*. It does **not** provide:
 
 - per-user quotas or rate limiting (add before public launch)
-- Firestore row-level isolation (see the staged rules)
-- secret rotation tooling (`reset_firebase_app_cache()` is the hook)
+- automated secret rotation
